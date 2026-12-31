@@ -175,6 +175,7 @@ class Article:
         self.attachment = attachment
         self.is_notice = is_notice
         self.comment = comment
+        self.committed = False
 
     @property
     def id(self) -> Optional[int]:
@@ -464,6 +465,7 @@ def update_db(articles):
                               article.author, article.registered_at))
 
             connection.commit()
+            article.committed = True
 
             print("ARTICLE_QUERY :", article.board_id, article.title, article.author)
 
@@ -544,6 +546,7 @@ if __name__ == "__main__":
 
     _boards = get_seg()
     committed = True
+    public_pending = {board.bulletin for board in _boards if board.is_notice and not board.need_login}
     for i in _boards:
         print(i.name)
 
@@ -602,9 +605,19 @@ if __name__ == "__main__":
                     committed = False
                     continue
                 delete_article(connection, board.id, board_articles, get_cookies(board))
-        except Exception as error:
-            raise error
+
+                # 두 세그먼트 모두 공개 게시판이 먼저다. 이후의 로그인 게시판 실패와 구분한다.
+                if len(argv) == 3 and board.bulletin in public_pending:
+                    public_pending.remove(board.bulletin)
+                    if not public_pending:
+                        from notice_batch import write_segment
+                        write_segment(argv[2], articles)
         finally:
+            # 롤백된 신규 글에는 알림에 사용할 article_id가 없다.
+            bus_articles = [a for a in bus_articles if a.committed]
+            coop_articles = [a for a in coop_articles if a.committed]
+            lecture_articles = [a for a in lecture_articles if a.committed]
+            new_articles = [a for a in new_articles if a.committed]
             try:
                 if bus_articles:
                     notice_to_slack(bus_articles, "bus")
@@ -647,8 +660,5 @@ if __name__ == "__main__":
                 finally:
                     connection.close()
 
-    if len(argv) == 3:
-        if not committed:
-            raise RuntimeError('공지 저장 실패: 수집 완료 전송 중단')
-        from notice_batch import write_segment
-        write_segment(argv[2], articles)
+    if not committed:
+        raise RuntimeError('게시판 일부 글 저장 실패: 수집 로그를 확인하세요')
