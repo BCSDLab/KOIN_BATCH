@@ -2,22 +2,23 @@ import requests
 from bs4 import BeautifulSoup
 
 
-def make_sql(board_id, articles):
-    sql = f'''
+def make_sql(board_id, articles, min_registered_at=None):
+    sql = '''
         SELECT na.id, nka.url
         FROM new_articles na
             JOIN new_koreatech_articles nka ON na.id = nka.article_id
-        WHERE na.board_id = {board_id}
+        WHERE na.board_id = %s
         AND na.is_deleted = 0
         '''
+    params = [board_id]
+    if min_registered_at is not None:
+        sql += 'AND nka.registered_at >= %s\n'
+        params.append(min_registered_at.isoformat())
+    if articles:
+        sql += 'AND na.id NOT IN (' + ', '.join(['%s'] * len(articles)) + ')\n'
+        params.extend(article.id for article in articles)
 
-    exists = ', '.join(str(article.id) for article in articles)
-    if exists:
-        sql += f'AND na.id NOT IN ({exists})\n'
-
-    sql += 'ORDER BY na.id ASC LIMIT 60'
-
-    return sql
+    return sql + 'ORDER BY na.id ASC LIMIT 60', params
 
 
 def is_deleted(board_id, response):
@@ -39,7 +40,7 @@ def is_deleted(board_id, response):
         return False
 
 
-def delete_article(connection, board_id, articles, cookies):
+def delete_article(connection, board_id, articles, cookies, min_registered_at=None):
     """
     is_deleted = 1인 게시글에 대해서는 판별하지 않음
     즉, 이미 지워졌다고 판별된 게시글에 대해서는 판별하지 않음
@@ -50,11 +51,12 @@ def delete_article(connection, board_id, articles, cookies):
     :param board_id: DB boards에 들어있는 게시판 아이디: `boards.id`
     :param articles: 방금 막 크롤링한 따끈따끈한 게시글들
     :param cookies: 로그인 쿠키
+    :param min_registered_at: 삭제 여부를 확인할 첫 등록일(해당 날짜 포함)
     """
-    sql = make_sql(board_id, articles)
+    sql, params = make_sql(board_id, articles, min_registered_at)
 
     with connection.cursor() as cursor:
-        cursor.execute(sql)
+        cursor.execute(sql, params)
         rows = cursor.fetchall()
 
         deleted = []

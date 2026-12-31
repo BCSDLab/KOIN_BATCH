@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional, List
 
 from config import MYSQL_CONFIG
@@ -334,7 +335,10 @@ def crawling_article(board: Board, host: str, url: str) -> Article:
     )
 
 
-# 취업 공지
+# 수집 복구 시 과거 취업공지를 신규 등록하거나 알리지 않는다. 삭제 확인에도 같은 기준을 쓴다.
+JOB_NOTICE_START_DATE = date(2026, 9, 28)
+
+
 def crawling_job(board: Board, page_size: int):
     articles = []
 
@@ -347,6 +351,8 @@ def crawling_job(board: Board, page_size: int):
         soup = BeautifulSoup(html.text, "html.parser")
 
         articles_html = soup.select('table#tbody_list1 > tbody > tr')
+        if not articles_html:
+            raise ValueError(f'취업공지 목록을 읽지 못했습니다: {page}페이지')
 
         for article_html in articles_html:
             anchor = article_html.select_one('a[onclick]')
@@ -359,6 +365,8 @@ def crawling_job(board: Board, page_size: int):
             url = host + onclick.split("'")[1]
 
             article = crawling_job_article(board, host, url)
+            if article is None:
+                continue
             articles.append(article)
 
             print(f'find... {board.name} {article.num}')
@@ -366,7 +374,7 @@ def crawling_job(board: Board, page_size: int):
     return articles
 
 
-def crawling_job_article(board: Board, host: str, url: str) -> Article:
+def crawling_job_article(board: Board, host: str, url: str) -> Optional[Article]:
     html = get_board_page(board, url)
     soup = BeautifulSoup(html.text, "html.parser")
 
@@ -381,6 +389,8 @@ def crawling_job_article(board: Board, host: str, url: str) -> Article:
 
     # ===== 작성일 =====
     registered_at = soup.select_one('span#wdate').get_text(strip=True)
+    if parser.parse(registered_at).date() < JOB_NOTICE_START_DATE:
+        return None
 
     # ===== 본문 =====
     head = soup.select_one('head')
@@ -574,9 +584,10 @@ if __name__ == "__main__":
             connection = connect_db()
             login_cookie = login()
             for board in _boards:
+                is_job = board.name == "취업공지"
                 board_articles = (
                     crawling_job(board, page_size=ceil(LIST_SIZE / 10))
-                    if board.name == "취업공지"
+                    if is_job
                     else
                     crawling(board, list_size=LIST_SIZE)
                 )
@@ -614,7 +625,10 @@ if __name__ == "__main__":
                 if not update_db(board_articles):
                     committed = False
                     continue
-                delete_article(connection, board.id, board_articles, get_cookies(board))
+                delete_article(
+                    connection, board.id, board_articles, get_cookies(board),
+                    min_registered_at=JOB_NOTICE_START_DATE if is_job else None,
+                )
 
                 # 두 세그먼트 모두 공개 게시판이 먼저다. 이후의 로그인 게시판 실패와 구분한다.
                 if len(argv) == 3 and board.bulletin in public_pending:
