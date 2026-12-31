@@ -136,6 +136,25 @@ class WafCrawlingTests(unittest.TestCase):
             deletion.delete_article(connection, 5, [], None)
         connection.rollback.assert_called_once()
 
+    def test_slow_portal_read_reconnects_once_but_a_rejected_request_does_not(self):
+        board = self.article.Board(14, '일반공지', 'general_notice', True, False)
+        url = 'https://portal.koreatech.ac.kr/ctt/bb/bulletin?b=14'
+        with patch.object(requests, 'get', side_effect=[requests.ReadTimeout(), response('ready')]) as get:
+            self.assertEqual(self.article.get_board_page(board, url).text, 'ready')
+            self.assertEqual(get.call_count, 2)
+            for call in get.call_args_list:
+                self.assertTrue(all(0 < seconds < 60 for seconds in call.kwargs['timeout']))
+        with patch.object(requests, 'get', side_effect=requests.ConnectTimeout()) as get:
+            with self.assertRaisesRegex(ConnectionError, '시간 초과'):
+                self.article.get_board_page(board, url)
+            self.assertEqual(get.call_count, 2)
+        rejected = response('permission required')
+        rejected.status_code = 403
+        with patch.object(requests, 'get', return_value=rejected) as get:
+            with self.assertRaises(requests.HTTPError):
+                self.article.get_board_page(board, url)
+            get.assert_called_once()
+
     def test_article_reports_missing_cookies_only_for_authenticated_boards(self):
         board = self.article.Board(17, '취업공지', 'job_notice', True, True)
         with patch.object(self.article, 'login_cookie', {}, create=True):
