@@ -27,6 +27,8 @@ run.sh -h
 
 운영 `crawling/koreatech_article/config.py`의 `BATCH_CONFIG['notice_batch_token']`은 `koin-notice-summary`의 `NOTICE_BATCH_TOKEN`과 같은 전송 전용 키입니다. 실행기·모델 키와 공유하지 않습니다. 미설정 시 기존 수집과 알림만 실행합니다. 전송 실패 시 기존 DB 반영분은 유지되며 다음 수집에서 최신 결과를 보냅니다.
 
+취업공지는 원문 게시일이 2026-09-28인 글부터 저장·알림·삭제 확인 대상에 포함합니다. 이전에 저장된 과거 글은 유지하고, 누락됐던 과거 글을 새로 등록하지 않습니다.
+
 Crontab을 활용하여 스케줄링을 구성할 수도 있습니다.
 
 > 사용 예시
