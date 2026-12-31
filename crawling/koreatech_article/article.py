@@ -444,7 +444,7 @@ def update_db(articles):
         try:
             # 먼저 존재 여부 확인
             cur.execute("""
-                        SELECT a.id
+                        SELECT a.id, ka.portal_hit
                         FROM koin.new_articles a
                         JOIN koin.new_koreatech_articles ka ON a.id = ka.article_id
                         WHERE a.board_id = %s AND ka.portal_num = %s
@@ -454,20 +454,22 @@ def update_db(articles):
 
             if result:
                 article.id = result[0]
-                # 데이터가 존재하면 업데이트
+                # Worker에서 AWS로 되돌린 글은 코인 조회수와 포털 조회수를 다시 합산해 저장하지 않는다.
+                split_hit = article.board_id in (5, 6, 7) and result[1] > 0
                 cur.execute("""
                             UPDATE koin.new_articles
-                            SET title = %s, content = %s, hit = %s, is_notice = %s
+                            SET title = %s, content = %s, hit = CASE WHEN %s THEN hit ELSE %s END, is_notice = %s
                             WHERE id = %s
-                        """, (article.title, article.content,
+                        """, (article.title, article.content, split_hit,
                               article.hit, article.is_notice, article.id))
 
                 cur.execute("""
                             UPDATE koin.new_koreatech_articles
-                            SET url = %s, author = %s, registered_at = %s
+                            SET url = %s, author = %s, registered_at = %s,
+                                portal_hit = CASE WHEN %s THEN %s ELSE portal_hit END
                             WHERE article_id = %s
-                        """, (article.url, article.author,
-                              article.registered_at, article.id))
+                        """, (article.url, article.author, article.registered_at,
+                              split_hit, article.hit, article.id))
             else:
                 # 데이터가 존재하지 않으면 삽입
                 cur.execute("""
@@ -547,24 +549,19 @@ def update_db(articles):
     return committed
 
 
-def get_seg():
-    from sys import argv
-
-    if len(argv) < 2:
-        exit(0)
-
-    x = int(argv[1])
-
-    size = 3
-    start, end = (x - 1) * size, min(x * size, len(boards))
-
-    return [boards[b] for b in range(start, end)]
+def get_seg(segment, include_public):
+    if segment not in (1, 2):
+        raise ValueError('게시판 수집 그룹은 1 또는 2여야 합니다')
+    group = boards[(segment - 1) * 3:segment * 3]
+    return [board for board in group if include_public or board.need_login]
 
 
 if __name__ == "__main__":
     from sys import argv
 
-    _boards = get_seg()
+    from notice_batch import aws_collects_public, write_segment
+
+    _boards = get_seg(int(argv[1]), aws_collects_public())
     committed = True
     public_pending = {board.bulletin for board in _boards if board.is_notice and not board.need_login}
     for i in _boards:
@@ -634,7 +631,6 @@ if __name__ == "__main__":
                 if len(argv) == 3 and board.bulletin in public_pending:
                     public_pending.remove(board.bulletin)
                     if not public_pending:
-                        from notice_batch import write_segment
                         write_segment(argv[2], articles)
         finally:
             # 롤백된 신규 글에는 알림에 사용할 article_id가 없다.
