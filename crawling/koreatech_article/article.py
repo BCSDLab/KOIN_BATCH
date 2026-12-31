@@ -114,7 +114,7 @@ class Attachment:
     @property
     def hash(self):
         if self._hash is None:
-            response = requests.get(self.url, stream=True)
+            response = requests.get(self.url, stream=True, timeout=(5, 30))
             response.raise_for_status()
 
             sha256_hash = sha256()
@@ -234,13 +234,26 @@ def get_cookies(board: Board):
     return {name: login_cookie[name] for name in REQUIRED_COOKIES}
 
 
+def get_board_page(board: Board, url: str):
+    cookies = get_cookies(board)
+    # A stalled portal socket must not hold the entire batch until the next cron.
+    for attempt in range(2):
+        try:
+            response = requests.get(url, cookies=cookies, timeout=(5, 15))
+            response.raise_for_status()
+            return response
+        except requests.Timeout:
+            if attempt:
+                raise ConnectionError(f'게시판 응답 시간 초과: {board.name}') from None
+
+
 def crawling(board: Board, list_size: int) -> List[Article]:
     articles = []
 
     host = f"https://portal.koreatech.ac.kr"
     path = f"/ctt/bb/bulletin?b={board.bulletin}&ls={list_size}&dm=m"
 
-    html = requests.get(host + path, cookies=get_cookies(board), verify=False)
+    html = get_board_page(board, host + path)
     soup = BeautifulSoup(html.text, "html.parser")
 
     articles_html = soup.select('table#boardTypeList > tbody > tr')
@@ -257,7 +270,7 @@ def crawling(board: Board, list_size: int) -> List[Article]:
 
 
 def crawling_article(board: Board, host: str, url: str) -> Article:
-    html = requests.get(url, cookies=get_cookies(board), verify=False)
+    html = get_board_page(board, url)
     soup = BeautifulSoup(html.text, "html.parser")
 
     # ===== 글 번호 =====
@@ -330,7 +343,7 @@ def crawling_job(board: Board, page_size: int):
     for page in range(1, page_size+1):
         path = f"/Community/Notice/NoticeList.aspx?rp={page}"
 
-        html = requests.get(host + path, cookies=get_cookies(board), verify=False)
+        html = get_board_page(board, host + path)
         soup = BeautifulSoup(html.text, "html.parser")
 
         articles_html = soup.select('table#tbody_list1 > tbody > tr')
@@ -354,7 +367,7 @@ def crawling_job(board: Board, page_size: int):
 
 
 def crawling_job_article(board: Board, host: str, url: str) -> Article:
-    html = requests.get(url, cookies=get_cookies(board), verify=False)
+    html = get_board_page(board, url)
     soup = BeautifulSoup(html.text, "html.parser")
 
     # ===== 글 번호 =====
@@ -654,7 +667,7 @@ if __name__ == "__main__":
                             'Content-Type': 'application/json'
                         }
 
-                        requests.post(api_url, json=payload, headers=headers)
+                        requests.post(api_url, json=payload, headers=headers, timeout=(5, 15))
                 except Exception as error:
                     raise error
                 finally:

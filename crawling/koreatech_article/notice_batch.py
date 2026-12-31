@@ -40,7 +40,7 @@ def collect(segment, output):
     if output:
         args.append(str(output))
     with (ROOT / 'logs' / f'output{segment}.log').open('ab') as log:
-        subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=True)
+        subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=25 * 60)
 
 
 def publish(paths, token, finished):
