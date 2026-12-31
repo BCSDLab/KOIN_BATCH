@@ -75,6 +75,6 @@ def delete_article(connection, board_id, articles, cookies):
                 connection.commit()
                 print("DELETE_QUERY :", article_id)
 
-        except Exception as e:
+        except Exception:
             connection.rollback()
-            print(e)
+            raise

@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import requests
 
@@ -112,6 +112,29 @@ class WafCrawlingTests(unittest.TestCase):
                         (module.portal_login if module is self.portal else module.login)()
                 self.assertNotIn('synthetic-password', str(error.exception))
                 self.assertTrue(error.exception.__suppress_context__)
+
+    def test_rolled_back_article_does_not_process_attachments_or_report_success(self):
+        connection = Mock()
+        connection.cursor.return_value.execute.side_effect = RuntimeError('write failed')
+        article = SimpleNamespace(title='notice', content='body', registered_at='2026-12-31',
+                                  board_id=5, num=37)
+        with patch.object(self.article, 'connection', connection, create=True):
+            self.assertFalse(self.article.update_db([article]))
+        connection.rollback.assert_called_once()
+        connection.commit.assert_not_called()
+        self.assertEqual(connection.cursor.return_value.execute.call_count, 1)
+
+    def test_failed_withdrawal_prevents_batch_completion(self):
+        deletion = load_module('koreatech_article', 'delete_article')
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchall.return_value = [(1, 'https://portal.koreatech.ac.kr/')]
+        connection.commit.side_effect = RuntimeError('withdrawal failed')
+        with self.assertRaisesRegex(RuntimeError, 'withdrawal failed'), patch.object(
+            requests, 'get', return_value=response('/eXPortal/ctt/css/error.css')
+        ):
+            deletion.delete_article(connection, 5, [], None)
+        connection.rollback.assert_called_once()
 
     def test_article_reports_missing_cookies_only_for_authenticated_boards(self):
         board = self.article.Board(17, '취업공지', 'job_notice', True, True)
