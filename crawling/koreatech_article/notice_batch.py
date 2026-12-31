@@ -1,4 +1,5 @@
 """Publish one complete public snapshot, never a partial crawler segment."""
+import fcntl
 import json
 import re
 import subprocess
@@ -15,6 +16,7 @@ from config import BATCH_CONFIG
 ROOT = Path(__file__).resolve().parent
 ENDPOINT = 'https://koin-notice-summary.bcsdlab.workers.dev/batch'
 KST = timezone(timedelta(hours=9))
+# 공지 Worker의 boardId 계약: 일반(5), 장학(6), 학사(7). 아우누리 게시판 번호와 다르다.
 PUBLIC_BOARDS = {5, 6, 7}
 
 
@@ -66,6 +68,17 @@ def publish(paths, token, finished):
 
 
 def main():
+    logs = ROOT / 'logs'
+    logs.mkdir(exist_ok=True)
+    with (logs / 'article.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('공지 수집이 이미 진행 중이므로 중복 실행을 건너뜁니다.') from None
+        run_segments()
+
+
+def run_segments():
     token = BATCH_CONFIG.get('notice_batch_token')
     with TemporaryDirectory() as temp:
         paths = [Path(temp) / f'{segment}.json' for segment in (1, 2)]

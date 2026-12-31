@@ -24,6 +24,7 @@ def article(board, day='2027-01-01', hit='1,234'):
 class NoticeBatchTests(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.object(batch, 'ROOT', Path(temp)))
         self.paths = [Path(temp) / name for name in ('first', 'second')]
         self.send = self.enterContext(patch.object(batch.requests, 'post'))
         self.send.return_value.status_code = 200
@@ -74,6 +75,15 @@ class NoticeBatchTests(unittest.TestCase):
              self.assertRaisesRegex(RuntimeError, 'HTTP 302'):
             batch.main()
         self.assertEqual(self.send.call_count, 1)
+
+    def test_direct_run_creates_logs_and_rejects_overlapping_collection(self):
+        with patch.object(batch, 'run_segments') as run:
+            run.side_effect = batch.main
+            with self.assertRaisesRegex(SystemExit, '중복 실행'):
+                batch.main()
+            run.assert_called_once()
+        self.assertTrue((batch.ROOT / 'logs').is_dir())
+        self.send.assert_not_called()
 
     def test_unconfigured_stage_still_crawls_both_segments_without_publishing(self):
         with patch.object(batch, 'collect') as collect:
