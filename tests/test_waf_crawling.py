@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import sqlite3
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -112,6 +113,52 @@ class WafCrawlingTests(unittest.TestCase):
                         (module.portal_login if module is self.portal else module.login)()
                 self.assertNotIn('synthetic-password', str(error.exception))
                 self.assertTrue(error.exception.__suppress_context__)
+
+    def test_job_notice_round_trips_supplementary_characters_and_quotes_without_new_alerts(self):
+        class Cursor(sqlite3.Cursor):
+            def execute(self, sql, params=()):
+                return super().execute(sql.replace('%s', '?'), params)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.close()
+
+        class Database(sqlite3.Connection):
+            def cursor(self):
+                return super().cursor(factory=Cursor)
+
+        db = sqlite3.connect(':memory:', factory=Database)
+        self.addCleanup(db.close)
+        db.executescript("""
+            ATTACH DATABASE ':memory:' AS koin;
+            CREATE TABLE koin.new_articles(id INTEGER PRIMARY KEY, board_id, title, content, hit, is_notice);
+            CREATE TABLE koin.new_koreatech_articles(article_id INTEGER UNIQUE, url, portal_num, author, registered_at);
+            CREATE TABLE koin.article_attachments(id, name, url, hash, article_id, is_deleted);
+        """)
+        slack = load_module('koreatech_article', 'slack_notice', pymysql=self.article.pymysql)
+        board = self.article.Board(17, '취업공지', 'job_notice', True, True)
+        board._id = 8
+        host = 'https://job.koreatech.ac.kr'
+        title = "IT's 채용 설명회 \U00020bb7"
+        with patch.object(self.article, 'connection', db, create=True), patch.object(
+            self.article, 'get_cookies', return_value={}
+        ):
+            for revision in ('신청', '일정 정정'):
+                text = f"담당자 O'Neil \U0001d11e {revision}"
+                html = (f'<head></head><span id="title">{title}</span><span id="wuser">취업팀</span>'
+                        f'<span id="wdate">2026-01-08</span><div id="content">{text}</div>')
+                with patch.object(requests, 'get', return_value=response(html)):
+                    item = self.article.crawling_job_article(board, host, host + '/notice?num=37')
+                self.assertTrue(self.article.update_db([item]))
+                stored = db.execute('SELECT title, content, registered_at FROM koin.new_articles a '
+                                    'JOIN koin.new_koreatech_articles k ON a.id=k.article_id').fetchall()
+                self.assertEqual(len(stored), 1)
+                self.assertEqual(stored[0][0], title)
+                self.assertIn(text, stored[0][1])
+                self.assertEqual(stored[0][2], '2026-01-08 00:00:00')
+                self.assertEqual(slack.filter_nas(db, [item]), [])
 
     def test_rolled_back_article_does_not_process_attachments_or_report_success(self):
         connection = Mock()
