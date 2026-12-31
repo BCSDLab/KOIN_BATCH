@@ -103,6 +103,20 @@ class NoticeBatchTests(unittest.TestCase):
         self.assertTrue((batch.ROOT / 'logs').is_dir())
         self.send.assert_not_called()
 
+    def test_worker_owner_runs_private_segments_without_reporting_a_second_snapshot(self):
+        with patch.dict(batch.os.environ, KOIN_PUBLIC_NOTICE_OWNER='worker'), \
+             patch.dict(batch.BATCH_CONFIG, notice_batch_token='writer-key'), patch.object(batch, 'collect') as collect:
+            batch.main()
+        self.assertCountEqual([c.args for c in collect.call_args_list], [(1, None), (2, None)])
+        self.send.assert_not_called()
+
+    def test_typo_in_owner_does_not_start_a_second_writer(self):
+        with patch.dict(batch.os.environ, KOIN_PUBLIC_NOTICE_OWNER='workers'), patch.object(batch, 'collect') as collect:
+            with self.assertRaisesRegex(ValueError, 'KOIN_PUBLIC_NOTICE_OWNER'):
+                batch.main()
+        collect.assert_not_called()
+        self.send.assert_not_called()
+
     def test_unconfigured_stage_still_crawls_both_segments_without_publishing(self):
         with patch.object(batch, 'collect') as collect:
             batch.main()

@@ -1,6 +1,7 @@
 """Publish one complete public snapshot, never a partial crawler segment."""
 import fcntl
 import json
+import os
 import re
 import subprocess
 import sys
@@ -18,6 +19,13 @@ ENDPOINT = 'https://koin-notice-summary.bcsdlab.workers.dev/batch'
 KST = timezone(timedelta(hours=9))
 # 공지 Worker의 boardId 계약: 일반(5), 장학(6), 학사(7). 아우누리 게시판 번호와 다르다.
 PUBLIC_BOARDS = {5, 6, 7}
+
+
+def aws_collects_public():
+    owner = os.environ.get('KOIN_PUBLIC_NOTICE_OWNER', 'aws')
+    if owner not in ('aws', 'worker'):
+        raise ValueError('KOIN_PUBLIC_NOTICE_OWNER must be aws or worker')
+    return owner == 'aws'
 
 
 def write_segment(path, articles):
@@ -79,7 +87,7 @@ def main():
 
 
 def run_segments():
-    token = BATCH_CONFIG.get('notice_batch_token')
+    token = BATCH_CONFIG.get('notice_batch_token') if aws_collects_public() else None
     with TemporaryDirectory() as temp:
         paths = [Path(temp) / f'{segment}.json' for segment in (1, 2)]
         with ThreadPoolExecutor(max_workers=2) as pool:
