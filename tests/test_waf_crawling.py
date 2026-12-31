@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import sqlite3
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -112,6 +113,94 @@ class WafCrawlingTests(unittest.TestCase):
                         (module.portal_login if module is self.portal else module.login)()
                 self.assertNotIn('synthetic-password', str(error.exception))
                 self.assertTrue(error.exception.__suppress_context__)
+
+    def test_job_notice_round_trips_supplementary_characters_and_quotes_without_new_alerts(self):
+        class Cursor(sqlite3.Cursor):
+            def execute(self, sql, params=()):
+                return super().execute(sql.replace('%s', '?'), params)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.close()
+
+        class Database(sqlite3.Connection):
+            def cursor(self):
+                return super().cursor(factory=Cursor)
+
+        db = sqlite3.connect(':memory:', factory=Database)
+        self.addCleanup(db.close)
+        db.executescript("""
+            ATTACH DATABASE ':memory:' AS koin;
+            CREATE TABLE koin.new_articles(id INTEGER PRIMARY KEY, board_id, title, content, hit, is_notice);
+            CREATE TABLE koin.new_koreatech_articles(article_id INTEGER UNIQUE, url, portal_num, author, registered_at);
+            CREATE TABLE koin.article_attachments(id, name, url, hash, article_id, is_deleted);
+        """)
+        slack = load_module('koreatech_article', 'slack_notice', pymysql=self.article.pymysql)
+        board = self.article.Board(17, '취업공지', 'job_notice', True, True)
+        board._id = 8
+        host = 'https://job.koreatech.ac.kr'
+        title = "IT's 채용 설명회 \U00020bb7"
+        with patch.object(self.article, 'connection', db, create=True), patch.object(
+            self.article, 'get_cookies', return_value={}
+        ):
+            for revision in ('신청', '일정 정정'):
+                text = f"담당자 O'Neil \U0001d11e {revision}"
+                html = (f'<head></head><span id="title">{title}</span><span id="wuser">취업팀</span>'
+                        f'<span id="wdate">2026-09-28</span><div id="content">{text}</div>')
+                with patch.object(requests, 'get', return_value=response(html)):
+                    item = self.article.crawling_job_article(board, host, host + '/notice?num=37')
+                self.assertTrue(self.article.update_db([item]))
+                stored = db.execute('SELECT title, content, registered_at FROM koin.new_articles a '
+                                    'JOIN koin.new_koreatech_articles k ON a.id=k.article_id').fetchall()
+                self.assertEqual(len(stored), 1)
+                self.assertEqual(stored[0][0], title)
+                self.assertIn(text, stored[0][1])
+                self.assertEqual(stored[0][2], '2026-09-28 00:00:00')
+                self.assertEqual(slack.filter_nas(db, [item]), [])
+
+    def test_old_job_notices_do_not_reach_storage_or_notification_candidates(self):
+        board = self.article.Board(17, '취업공지', 'job_notice', True, True)
+        board._id = 8
+        dates = ['2025-04-24', '2026-01-23', '2026-09-27 23:59:59', '2026-09-28', '2026-09-29']
+        links = ''.join(f"""<tr><td><a onclick="openw('/notice?num={n}')">글</a></td></tr>"""
+                        for n in range(1, len(dates) + 1))
+        listing = response(f'<table id="tbody_list1"><tbody>{links}</tbody></table>')
+        pages = [response('<head></head><span id="title">공지</span><span id="wuser">취업팀</span>'
+                          f'<span id="wdate">{day}</span><div id="content">신청</div>') for day in dates]
+        with patch.object(self.article, 'get_cookies', return_value={}), patch.object(
+            requests, 'get', side_effect=[listing, *pages]
+        ):
+            result = self.article.crawling_job(board, 1)
+        self.assertEqual([a.num for a in result], [4, 5])
+
+    def test_job_login_page_cannot_trigger_an_empty_sync(self):
+        board = self.article.Board(17, '취업공지', 'job_notice', True, True)
+        with patch.object(self.article, 'get_cookies', return_value={}), patch.object(
+            requests, 'get', return_value=response('<html>Login required</html>')
+        ), self.assertRaisesRegex(ValueError, '취업공지 목록'):
+            self.article.crawling_job(board, 1)
+
+    def test_withdrawal_keeps_old_job_notices_and_does_not_filter_other_boards(self):
+        deletion = load_module('koreatech_article', 'delete_article')
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE new_articles(id INTEGER PRIMARY KEY, board_id, is_deleted);
+            CREATE TABLE new_koreatech_articles(article_id, url, registered_at);
+            INSERT INTO new_articles VALUES (1,8,0),(2,8,0),(3,8,0),(4,5,0);
+            INSERT INTO new_koreatech_articles VALUES
+              (1,'old','2026-09-27 23:59:59'),(2,'boundary','2026-09-28 00:00:00'),
+              (3,'current','2026-09-29 13:00:00'),(4,'other','2025-01-01 00:00:00');
+        """)
+        for board_id, articles, start, expected in [
+            (8, [], self.article.JOB_NOTICE_START_DATE, ['boundary', 'current']),
+            (8, [SimpleNamespace(id=3)], self.article.JOB_NOTICE_START_DATE, ['boundary']),
+            (5, [], None, ['other']),
+        ]:
+            sql, params = deletion.make_sql(board_id, articles, start)
+            self.assertEqual([r[1] for r in db.execute(sql.replace('%s', '?'), params)], expected)
 
     def test_rolled_back_article_does_not_process_attachments_or_report_success(self):
         connection = Mock()

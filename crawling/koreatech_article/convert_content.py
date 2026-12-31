@@ -13,7 +13,7 @@ def connect_db():
                            user=MYSQL_CONFIG['user'],
                            password=MYSQL_CONFIG['password'],
                            db=MYSQL_CONFIG['db'],
-                           charset='utf8')
+                           charset='utf8mb4')
     return conn
 
 
