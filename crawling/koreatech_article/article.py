@@ -57,7 +57,7 @@ def connect_db():
                            user=MYSQL_CONFIG['user'],
                            password=MYSQL_CONFIG['password'],
                            db=MYSQL_CONFIG['db'],
-                           charset='utf8')
+                           charset='utf8mb4')
     return conn
 
 
@@ -429,10 +429,6 @@ def update_db(articles):
     committed = True
 
     for article in articles:
-        article.title = article.title.replace("'", """''""")  # sql문에서 작은따옴표 이스케이프 처리
-
-        article.content = article.content.replace("'", """''""")  # sql문에서 작은따옴표 이스케이프 처리
-
         article.registered_at = parser.parse(article.registered_at).strftime("%Y-%m-%d %H:%M:%S")
 
         try:
@@ -447,6 +443,7 @@ def update_db(articles):
             result = cur.fetchone()
 
             if result:
+                article.id = result[0]
                 # 데이터가 존재하면 업데이트
                 cur.execute("""
                             UPDATE koin.new_articles
