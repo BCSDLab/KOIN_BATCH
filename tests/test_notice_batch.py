@@ -66,6 +66,24 @@ class NoticeBatchTests(unittest.TestCase):
             batch.main()
         self.send.assert_not_called()
 
+    def test_private_board_failure_is_reported_after_complete_public_results_are_delivered(self):
+        def collect(segment, output):
+            batch.write_segment(output, [article(5), article(6)] if segment == 1 else [article(7)])
+            if segment == 1:
+                raise RuntimeError('private job board failed')
+        with patch.dict(batch.BATCH_CONFIG, notice_batch_token='writer-key'), patch.object(
+            batch, 'collect', side_effect=collect
+        ), self.assertRaisesRegex(RuntimeError, 'private job board failed'):
+            batch.main()
+        self.send.assert_called_once()
+
+    def test_successful_exit_with_missing_public_results_never_sends_a_signal(self):
+        with patch.dict(batch.BATCH_CONFIG, notice_batch_token='writer-key'), patch.object(
+            batch, 'collect'
+        ), self.assertRaisesRegex(RuntimeError, '결과 누락'):
+            batch.main()
+        self.send.assert_not_called()
+
     def test_both_segments_finish_before_delivery_and_redirects_are_failures(self):
         def collect(segment, output):
             batch.write_segment(output, [article(5), article(6)] if segment == 1 else [article(7)])
