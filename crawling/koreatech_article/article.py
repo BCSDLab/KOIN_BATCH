@@ -412,6 +412,7 @@ def crawling_job_article(board: Board, host: str, url: str) -> Article:
 
 def update_db(articles):
     cur = connection.cursor()
+    committed = True
 
     for article in articles:
         article.title = article.title.replace("'", """''""")  # sql문에서 작은따옴표 이스케이프 처리
@@ -468,7 +469,9 @@ def update_db(articles):
 
         except Exception as error:
             connection.rollback()
+            committed = False
             print(error)
+            continue
 
         try:
             # 기존 첨부파일 조회
@@ -519,6 +522,7 @@ def update_db(articles):
             connection.rollback()
             print(error)
     cur.close()
+    return committed
 
 
 def get_seg():
@@ -536,8 +540,10 @@ def get_seg():
 
 
 if __name__ == "__main__":
-    # execute only if run as a script
+    from sys import argv
+
     _boards = get_seg()
+    committed = True
     for i in _boards:
         print(i.name)
 
@@ -561,6 +567,9 @@ if __name__ == "__main__":
                     else
                     crawling(board, list_size=LIST_SIZE)
                 )
+
+                if not board.need_login and not board_articles:
+                    raise ConnectionError(f'공개 게시판 수집 결과 누락: {board.name}')
 
                 board_articles.sort(key=lambda x: x.num)
 
@@ -589,7 +598,9 @@ if __name__ == "__main__":
 
                 new_articles.extend(filter_nas(connection, board_articles))
 
-                update_db(board_articles)
+                if not update_db(board_articles):
+                    committed = False
+                    continue
                 delete_article(connection, board.id, board_articles, get_cookies(board))
         except Exception as error:
             raise error
@@ -635,3 +646,9 @@ if __name__ == "__main__":
                     raise error
                 finally:
                     connection.close()
+
+    if len(argv) == 3:
+        if not committed:
+            raise RuntimeError('공지 저장 실패: 수집 완료 전송 중단')
+        from notice_batch import write_segment
+        write_segment(argv[2], articles)

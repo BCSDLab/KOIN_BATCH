@@ -28,4 +28,5 @@ BATCH_CONFIG = {
     'password': '',  
     'token_url': '',  # 토큰 발급 API URL
     'notification_api_url': '',  # 알림 API URL
+    'notice_batch_token': '',  # 운영 공지 수집 완료 전용 키. 비어 있으면 전송하지 않음
 }
