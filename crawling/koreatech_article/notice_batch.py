@@ -84,10 +84,14 @@ def run_segments():
         paths = [Path(temp) / f'{segment}.json' for segment in (1, 2)]
         with ThreadPoolExecutor(max_workers=2) as pool:
             tasks = [pool.submit(collect, i, path if token else None) for i, path in enumerate(paths, 1)]
-            for task in tasks:
-                task.result()
-        if token:
+        # Every public board has committed. A later private-board failure still fails the cron job.
+        complete = token and all(path.is_file() for path in paths)
+        if complete:
             publish(paths, token, datetime.now(KST))
+        for task in tasks:
+            task.result()
+        if token and not complete:
+            raise RuntimeError('공개 공지 수집 결과 누락')
 
 
 if __name__ == '__main__':
