@@ -33,7 +33,7 @@ run.sh -h
 
 `KOIN_PRIVATE_NOTICE_OWNER` 기본값도 `aws`입니다. 취업·현장실습·학생생활을 Cloudflare Worker로 전환한 뒤 기존 크론의 명령 앞에 `KOIN_PRIVATE_NOTICE_OWNER=worker`를 붙이면 로그인 게시판의 수집·저장·삭제 확인·알림을 실행하지 않습니다. 공개 게시판 소유권과 독립적이며 둘 다 `worker`이면 기존 크론은 아무 게시판도 수집하지 않습니다. 잘못된 값은 오타로 보고 실행을 거부합니다.
 
-학교 공지를 Worker로 전환해도 `crawling/koreatech_article/notice_parity.py`는 매분 실행합니다. 학교에 로그인하지 않고 운영 MySQL에서 글 ID·조회수·철회·첨부를 읽어 기존 공지 전송 키로 수집 Worker에 변경분만 전달합니다. 최초 실행 또는 `--full`은 전체 공지를 대조합니다. 실행 계정 전용 `/var/lib/koin-notice-parity`에 원문 대신 비교용 해시와 마지막 전송 시점을 기록합니다. 전송 중단 시 API는 Java로 돌아갑니다.
+학교 공지 원본을 D1으로 전환할 때는 기존 MySQL 대조 크론을 중지합니다. `crawling/koreatech_article/notice_archive.py`는 전환 전에만 사용하는 일회성 명령입니다. `probe`로 알림 수신을 확인하고 `archive`로 기존 첨부 번호와 요약을, `hits`로 최종 조회수를 이전합니다. 전환 이후에는 이 명령이나 대조 크론을 실행하지 않습니다. 두 게시판 소유자 설정은 모두 `worker`를 유지합니다.
 
 Crontab을 활용하여 스케줄링을 구성할 수도 있습니다.
 
