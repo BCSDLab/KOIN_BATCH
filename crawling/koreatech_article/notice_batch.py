@@ -28,6 +28,18 @@ def aws_collects_public():
     return owner == 'aws'
 
 
+def aws_collects_private():
+    owner = os.environ.get('KOIN_PRIVATE_NOTICE_OWNER', 'aws')
+    if owner not in ('aws', 'worker'):
+        raise ValueError('KOIN_PRIVATE_NOTICE_OWNER must be aws or worker')
+    return owner == 'aws'
+
+
+def validate_owners():
+    aws_collects_public()
+    aws_collects_private()
+
+
 def write_segment(path, articles):
     rows = []
     for article in articles:
@@ -87,6 +99,7 @@ def main():
 
 
 def run_segments():
+    validate_owners()
     token = BATCH_CONFIG.get('notice_batch_token') if aws_collects_public() else None
     with TemporaryDirectory() as temp:
         paths = [Path(temp) / f'{segment}.json' for segment in (1, 2)]
