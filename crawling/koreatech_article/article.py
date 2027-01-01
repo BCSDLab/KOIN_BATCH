@@ -549,19 +549,19 @@ def update_db(articles):
     return committed
 
 
-def get_seg(segment, include_public):
+def get_seg(segment, include_public, include_private=True):
     if segment not in (1, 2):
         raise ValueError('게시판 수집 그룹은 1 또는 2여야 합니다')
     group = boards[(segment - 1) * 3:segment * 3]
-    return [board for board in group if include_public or board.need_login]
+    return [board for board in group if (include_public or board.need_login) and (include_private or not board.need_login)]
 
 
 if __name__ == "__main__":
     from sys import argv
 
-    from notice_batch import aws_collects_public, write_segment
+    from notice_batch import aws_collects_private, aws_collects_public, write_segment
 
-    _boards = get_seg(int(argv[1]), aws_collects_public())
+    _boards = get_seg(int(argv[1]), aws_collects_public(), aws_collects_private())
     committed = True
     public_pending = {board.bulletin for board in _boards if board.is_notice and not board.need_login}
     for i in _boards:

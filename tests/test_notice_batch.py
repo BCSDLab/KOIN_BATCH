@@ -117,6 +117,17 @@ class NoticeBatchTests(unittest.TestCase):
         collect.assert_not_called()
         self.send.assert_not_called()
 
+    def test_private_owner_skips_private_boards_without_disabling_public_collection(self):
+        with patch.dict(batch.os.environ, KOIN_PRIVATE_NOTICE_OWNER='worker'):
+            self.assertFalse(batch.aws_collects_private())
+            self.assertTrue(batch.aws_collects_public())
+
+    def test_invalid_private_owner_rejects_before_collection(self):
+        with patch.dict(batch.os.environ, KOIN_PRIVATE_NOTICE_OWNER='workers'), patch.object(batch, 'collect') as collect:
+            with self.assertRaisesRegex(ValueError, 'KOIN_PRIVATE_NOTICE_OWNER'):
+                batch.main()
+        collect.assert_not_called()
+
     def test_unconfigured_stage_still_crawls_both_segments_without_publishing(self):
         with patch.object(batch, 'collect') as collect:
             batch.main()

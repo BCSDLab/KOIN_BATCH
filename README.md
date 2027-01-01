@@ -31,6 +31,8 @@ run.sh -h
 
 `KOIN_PUBLIC_NOTICE_OWNER` 기본값은 `aws`입니다. 공개 공지를 Cloudflare로 전환할 때는 진행 중인 수집이 끝난 뒤 **기존 크론의 명령 앞에** `KOIN_PUBLIC_NOTICE_OWNER=worker`를 붙입니다. 이때도 취업·현장실습·학생생활은 계속 수집하지만 일반·장학·학사의 저장·삭제 확인·알림과 일간 요약 전송은 실행하지 않습니다. 되돌릴 때는 먼저 Cloudflare 예약과 진행 중인 실행을 중단한 뒤 환경변수를 제거합니다. 두 수집기를 동시에 쓰기 모드로 실행하지 않습니다.
 
+`KOIN_PRIVATE_NOTICE_OWNER` 기본값도 `aws`입니다. 취업·현장실습·학생생활을 Cloudflare Worker로 전환한 뒤 기존 크론의 명령 앞에 `KOIN_PRIVATE_NOTICE_OWNER=worker`를 붙이면 로그인 게시판의 수집·저장·삭제 확인·알림을 실행하지 않습니다. 공개 게시판 소유권과 독립적이며 둘 다 `worker`이면 기존 크론은 아무 게시판도 수집하지 않습니다. 잘못된 값은 오타로 보고 실행을 거부합니다.
+
 Crontab을 활용하여 스케줄링을 구성할 수도 있습니다.
 
 > 사용 예시

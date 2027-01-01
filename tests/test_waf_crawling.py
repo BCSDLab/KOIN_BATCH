@@ -120,6 +120,13 @@ class WafCrawlingTests(unittest.TestCase):
         self.assertEqual(names(False), [['취업공지'], ['현장실습공지', '학생생활']])
         self.assertEqual(names(True), [['일반공지', '장학공지', '취업공지'], ['학사공지', '현장실습공지', '학생생활']])
 
+    def test_worker_cutover_can_skip_private_boards_and_keep_only_public(self):
+        def names(include_public, include_private):
+            return [[b.name for b in self.article.get_seg(segment, include_public, include_private)] for segment in (1, 2)]
+        self.assertEqual(names(True, False), [['일반공지', '장학공지'], ['학사공지']])
+        self.assertEqual(names(False, False), [[], []])
+        self.assertEqual(names(False, True), [['취업공지'], ['현장실습공지', '학생생활']])
+
     def article_database(self):
         class Cursor(sqlite3.Cursor):
             def execute(self, sql, params=()):
