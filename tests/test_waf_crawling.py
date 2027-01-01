@@ -114,10 +114,16 @@ class WafCrawlingTests(unittest.TestCase):
                 self.assertNotIn('synthetic-password', str(error.exception))
                 self.assertTrue(error.exception.__suppress_context__)
 
-    def test_job_notice_round_trips_supplementary_characters_and_quotes_without_new_alerts(self):
+    def test_worker_cutover_preserves_private_boards_and_rollback_restores_public_boards(self):
+        def names(include_public):
+            return [[b.name for b in self.article.get_seg(segment, include_public)] for segment in (1, 2)]
+        self.assertEqual(names(False), [['취업공지'], ['현장실습공지', '학생생활']])
+        self.assertEqual(names(True), [['일반공지', '장학공지', '취업공지'], ['학사공지', '현장실습공지', '학생생활']])
+
+    def article_database(self):
         class Cursor(sqlite3.Cursor):
             def execute(self, sql, params=()):
-                return super().execute(sql.replace('%s', '?'), params)
+                return super().execute(sql.replace('%s', '?'), params if isinstance(params, tuple) else (params,))
 
             def __enter__(self):
                 return self
@@ -134,9 +140,14 @@ class WafCrawlingTests(unittest.TestCase):
         db.executescript("""
             ATTACH DATABASE ':memory:' AS koin;
             CREATE TABLE koin.new_articles(id INTEGER PRIMARY KEY, board_id, title, content, hit, is_notice);
-            CREATE TABLE koin.new_koreatech_articles(article_id INTEGER UNIQUE, url, portal_num, author, registered_at);
+            CREATE TABLE koin.new_koreatech_articles(article_id INTEGER UNIQUE, url, portal_num, author, registered_at,
+                                                    portal_hit INTEGER DEFAULT 0);
             CREATE TABLE koin.article_attachments(id, name, url, hash, article_id, is_deleted);
         """)
+        return db
+
+    def test_job_notice_round_trips_supplementary_characters_and_quotes_without_new_alerts(self):
+        db = self.article_database()
         slack = load_module('koreatech_article', 'slack_notice', pymysql=self.article.pymysql)
         board = self.article.Board(17, '취업공지', 'job_notice', True, True)
         board._id = 8
@@ -159,6 +170,18 @@ class WafCrawlingTests(unittest.TestCase):
                 self.assertIn(text, stored[0][1])
                 self.assertEqual(stored[0][2], '2026-09-28 00:00:00')
                 self.assertEqual(slack.filter_nas(db, [item]), [])
+
+    def test_rollback_does_not_add_the_portal_count_twice(self):
+        db = self.article_database()
+        db.executescript("""
+            INSERT INTO koin.new_articles VALUES(100, 5, '공지', '본문', 7, 1);
+            INSERT INTO koin.new_koreatech_articles VALUES(100, 'url', 15, '학생처', '2027-01-01', 20);
+        """)
+        item = self.article.Article('url', 5, 15, '공지', '정정', '학생처', 25, '2027-01-01', [], True)
+        with patch.object(self.article, 'connection', db, create=True):
+            self.assertTrue(self.article.update_db([item]))
+        self.assertEqual(db.execute('SELECT hit, portal_hit FROM koin.new_articles a JOIN '
+                                    'koin.new_koreatech_articles k ON a.id=k.article_id').fetchone(), (7, 25))
 
     def test_old_job_notices_do_not_reach_storage_or_notification_candidates(self):
         board = self.article.Board(17, '취업공지', 'job_notice', True, True)
